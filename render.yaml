@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: clarify-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: CLARIFY_DEMO
+        value: auto
+      - key: CLARIFY_CORS_ORIGINS
+        sync: false
+      - key: NIMBLE_API_KEY
+        sync: false
