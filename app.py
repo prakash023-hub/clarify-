@@ -29,6 +29,24 @@ STATUS_HINT = (
     else "Add NIMBLE_API_KEY in Space secrets for live web search"
 )
 
+PENDO_HEAD = """
+<script>
+(function(apiKey){
+    (function(p,e,n,d,o){var v,w,x,y,z;o=p[d]=p[d]||{};o._q=o._q||[];
+    v=['initialize','identify','updateOptions','pageLoad','track', 'trackAgent'];for(w=0,x=v.length;w<x;++w)(function(m){
+    o[m]=o[m]||function(){o._q[m===v[0]?'unshift':'push']([m].concat([].slice.call(arguments,0)));};})(v[w]);
+    y=e.createElement(n);y.async=!0;y.src='https://cdn.pendo.io/agent/static/'+apiKey+'/pendo.js';
+    z=e.getElementsByTagName(n)[0];z.parentNode.insertBefore(y,z);})(window,document,'script','pendo');
+})('fb4bba18-2aa1-4cf8-b01f-3d446a8a0f39');
+
+pendo.initialize({
+    visitor: {
+        id: ''
+    }
+});
+</script>
+"""
+
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=Instrument+Serif:ital@0;1&display=swap');
 
@@ -631,6 +649,7 @@ def build_ui() -> gr.Blocks:
         title="Clarify — Fact-check claims instantly",
         theme=theme,
         css=CSS,
+        head=PENDO_HEAD,
         fill_width=True,
     ) as demo:
         gr.HTML(_header_html(), elem_classes=["clarify-header-wrap"])
