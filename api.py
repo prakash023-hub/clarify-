@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from engine import ResearchClient, verify_claim
+from pendo_track import track as pendo_track
 
 _client = ResearchClient()
 
@@ -77,6 +78,24 @@ def verify(body: VerifyRequest):
         )
         for s in result.get("sources", [])
     ]
+
+    top_source = sources[0] if sources else None
+    avg_trust = (
+        round(sum(s.trust_score for s in sources) / len(sources), 3)
+        if sources
+        else 0
+    )
+    pendo_track("claim_verification_api_completed", {
+        "claim_text": text[:200],
+        "claim_length": len(text),
+        "verdict": result["verdict"],
+        "confidence": result["confidence"],
+        "mode": result["mode"],
+        "source_count": len(sources),
+        "avg_trust_score": avg_trust,
+        "top_source_domain": top_source.domain if top_source else "",
+        "top_source_tier": top_source.tier if top_source else "",
+    })
 
     return VerifyResponse(
         claim=result["claim"],

@@ -11,6 +11,7 @@ import html
 import gradio as gr
 
 from engine import ResearchClient, verify_claim
+from pendo_track import track as pendo_track
 
 _client = ResearchClient()
 IS_LIVE = _client.is_live
@@ -627,7 +628,26 @@ def _render_result(result: dict) -> str:
 def analyze(claim_text: str) -> str:
     if not claim_text or not claim_text.strip():
         return _render_empty()
-    return _render_result(verify_claim(claim_text.strip()))
+    result = verify_claim(claim_text.strip())
+    sources = result.get("sources", [])
+    top_source = sources[0] if sources else {}
+    avg_trust = (
+        round(sum(s.get("trust_score", 0) for s in sources) / len(sources), 3)
+        if sources
+        else 0
+    )
+    pendo_track("claim_verified", {
+        "claim_text": claim_text.strip()[:200],
+        "claim_length": len(claim_text.strip()),
+        "verdict": result.get("verdict", ""),
+        "confidence": result.get("confidence", ""),
+        "mode": result.get("mode", ""),
+        "source_count": len(sources),
+        "avg_trust_score": avg_trust,
+        "top_source_domain": top_source.get("domain", ""),
+        "top_source_tier": top_source.get("tier", ""),
+    })
+    return _render_result(result)
 
 
 def build_ui() -> gr.Blocks:
@@ -677,8 +697,15 @@ def build_ui() -> gr.Blocks:
 
         gr.HTML(_footer_html(), elem_classes=["clarify-footer-wrap"])
 
-        for btn, (_, text) in zip(example_btns, EXAMPLES):
-            btn.click(lambda t=text: t, outputs=claim)
+        for idx, (btn, (label, text)) in enumerate(zip(example_btns, EXAMPLES)):
+            def _select_example(t=text, lbl=label, i=idx):
+                pendo_track("example_claim_selected", {
+                    "example_label": lbl,
+                    "example_claim_text": t[:200],
+                    "example_index": i,
+                })
+                return t
+            btn.click(_select_example, outputs=claim)
 
         check_btn.click(fn=lambda: _render_loading(), outputs=results_html).then(
             fn=analyze, inputs=claim, outputs=results_html

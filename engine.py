@@ -15,6 +15,7 @@ from config import (
     NIMBLE_API_KEY,
     NIMBLE_BASE_URL,
 )
+from pendo_track import track as pendo_track
 
 
 def extract_claim(text: str) -> tuple[str, str]:
@@ -69,7 +70,26 @@ def score_sources(sources: list[dict]) -> list[dict]:
             continue
         s = score_source(url, src.get("snippet", ""))
         scored.append({**src, **s})
-    return sorted(scored, key=lambda x: x.get("trust_score", 0), reverse=True)
+    result = sorted(scored, key=lambda x: x.get("trust_score", 0), reverse=True)
+    high = sum(1 for s in result if s.get("tier") == "high")
+    medium = sum(1 for s in result if s.get("tier") == "medium")
+    low = sum(1 for s in result if s.get("tier") == "low")
+    avg_trust = (
+        round(sum(s.get("trust_score", 0) for s in result) / len(result), 3)
+        if result
+        else 0
+    )
+    domains = list({s.get("domain", "") for s in result if s.get("domain")})
+    pendo_track("sources_scored_and_filtered", {
+        "input_source_count": len(sources),
+        "filtered_source_count": len(result),
+        "high_tier_count": high,
+        "medium_tier_count": medium,
+        "low_tier_count": low,
+        "avg_trust_score": avg_trust,
+        "domains_represented": ",".join(domains[:10]),
+    })
+    return result
 
 
 def _demo_sources(query: str) -> list[dict[str, Any]]:
@@ -199,7 +219,15 @@ class ResearchClient:
 
     def search(self, query: str, max_results: int = 5) -> list[dict[str, Any]]:
         if self.use_demo:
-            return _demo_sources(query)
+            results = _demo_sources(query)
+            pendo_track("web_search_completed", {
+                "search_query": query[:200],
+                "search_mode": "demo",
+                "raw_results_count": len(results),
+                "is_fallback_to_demo": True,
+                "search_source": "demo",
+            })
+            return results
 
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -224,8 +252,25 @@ class ResearchClient:
                     data = resp.json()
 
                 results = _parse_search_results(data, max_results)
-                return results or _demo_sources(query)
+                is_fallback = not results
+                if is_fallback:
+                    results = _demo_sources(query)
+                pendo_track("web_search_completed", {
+                    "search_query": query[:200],
+                    "search_mode": "live",
+                    "raw_results_count": len(results),
+                    "is_fallback_to_demo": is_fallback,
+                    "search_source": "demo" if is_fallback else "nimble",
+                })
+                return results
         except Exception as exc:
+            pendo_track("web_search_completed", {
+                "search_query": query[:200],
+                "search_mode": "live",
+                "raw_results_count": 0,
+                "is_fallback_to_demo": False,
+                "search_source": "error",
+            })
             return [
                 {
                     "title": "Search unavailable",
@@ -290,6 +335,15 @@ def compute_verdict(claim: str, scored_sources: list[dict]) -> tuple[str, str, s
             "Treat this as a starting point, not a final answer."
         )
 
+    pendo_track("verdict_computed", {
+        "claim_text": claim[:200],
+        "verdict": verdict,
+        "confidence": confidence,
+        "disputed_keyword_hits": disputed_hits,
+        "supported_keyword_hits": supported_hits,
+        "avg_trust_score": round(avg_trust, 3),
+        "source_count": len(scored_sources),
+    })
     return verdict, confidence, summary
 
 
